@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>GreenBuild – Heat Transfer Calculator</title>
+<style>
+:root{--bg:#fff;--text:#222;--muted:#666;--line:#ccc;--head:#eee;--inp:#fff;--good:#222;--bad:#222;--errbg:#eee;--b1:#c4c4c4;--b2:#808080;--b3:#2b2b2b;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#181818;--text:#e6e6e6;--muted:#a0a0a0;--line:#444;--head:#262626;--inp:#111;--good:#e6e6e6;--bad:#e6e6e6;--errbg:#262626;--b1:#555;--b2:#8a8a8a;--b3:#e0e0e0}}
+:root[data-theme="dark"]{--bg:#181818;--text:#e6e6e6;--muted:#a0a0a0;--line:#444;--head:#262626;--inp:#111;--good:#e6e6e6;--bad:#e6e6e6;--errbg:#262626;--b1:#555;--b2:#8a8a8a;--b3:#e0e0e0}
+*{box-sizing:border-box}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0 auto;max-width:960px;padding:16px;font-family:system-ui,Arial,sans-serif;background:var(--bg);color:var(--text);line-height:1.45}
+h1{margin:0 0 4px;font-size:1.5rem}h2{font-size:1.1rem;margin:0 0 8px}
+.muted{color:var(--muted);font-size:.88rem}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:16px 0}
+.box{border:1px solid var(--line);border-radius:6px;padding:12px}
+label{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:6px 0;font-size:.9rem}
+input,select{width:130px;padding:5px;border:1px solid var(--line);background:var(--inp);color:var(--text);border-radius:4px;font-size:.9rem}
+button{padding:9px 16px;font-size:.95rem;border:1px solid var(--good);background:var(--good);color:var(--bg);border-radius:4px;cursor:pointer;font-weight:600;margin-right:8px}
+button.sec{background:transparent;color:var(--text);border-color:var(--line)}
+.err{background:var(--errbg);border:1px solid var(--bad);color:var(--bad);padding:8px 12px;border-radius:4px;margin:12px 0}
+table{width:100%;border-collapse:collapse;margin:10px 0;font-size:.9rem}
+th,td{border:1px solid var(--line);padding:6px 8px;text-align:right}th:first-child,td:first-child{text-align:left}th{background:var(--head)}
+.verdict{font-weight:700;font-size:1.05rem;margin:10px 0}.good{color:var(--good)}.bad{color:var(--bad)}
+.wrap{overflow-x:auto}
+.row{display:grid;grid-template-columns:64px 1fr 120px;gap:8px;align-items:center;margin:8px 0;font-size:.85rem}
+.t{height:14px;background:var(--head);margin:2px 0}.t i{display:block;height:100%}
+.base,.k1{background:var(--b1)}.imp,.k3{background:var(--b3)}.k2{background:var(--b2)}
+.sb{display:flex;height:22px;margin:4px 0;border:1px solid var(--line)}.sb i{display:block;height:100%;border-right:1px solid var(--bg)}
+@media (max-width:700px){.cols{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<h1>GreenBuild – Heat Transfer Calculator</h1>
+<p class="muted">Simplified steady-state model for learning – not a professional building-energy simulation. It does not calculate electricity use or cost. Material values are example/demo values. This page repeats the Python calculations in JavaScript; it does not run the Flask backend.</p>
+<p class="muted">Walls and roof: Q = k × A × ΔT / L &nbsp;|&nbsp; Windows: Q = U × A × ΔT &nbsp;|&nbsp; ΔT = indoor − outdoor (positive = heat leaving, negative = heat entering)</p>
+
+<div class="cols">
+<div class="box"><h2>Baseline design</h2><div id="form-a"></div></div>
+<div class="box"><h2>Improved design</h2><div id="form-b"></div></div>
+</div>
+<button id="go">Calculate &amp; Compare</button><button class="sec" id="reset">Reset</button>
+<div id="err" class="err" hidden></div>
+<div id="out"></div>
+
+<script>
+const $=id=>document.getElementById(id);
+// Example/demo values – same as backend/materials.py
+const M={wall_roof:{brick:{name:"Brick",v:0.72},concrete:{name:"Concrete",v:1.4},wood:{name:"Wood",v:0.12},insulation:{name:"Insulation material",v:0.04}},
+window:{single:{name:"Single glass",v:5.8},double:{name:"Double glass",v:2.8},lowe:{name:"Low-e double glass",v:1.6}}};
+// [key, label, group (for dropdowns), linked input]
+const F=[["length","Length (m)"],["width","Width (m)"],["height","Height (m)"],
+["wall_material","Wall material","wall_roof","wall_k"],["wall_k","Wall k (W/m·K)"],["wall_thickness","Wall thickness (m)"],
+["roof_material","Roof material","wall_roof","roof_k"],["roof_k","Roof k (W/m·K)"],["roof_thickness","Roof thickness (m)"],
+["indoor_temp","Indoor temp (°C)"],["outdoor_temp","Outdoor temp (°C)"],
+["window_type","Glass type","window","window_u"],["window_area","Window area (m²)"],["window_u","Window U-value (W/m²·K)"]];
+const A={length:10,width:8,height:3,wall_material:"brick",wall_k:0.72,wall_thickness:0.23,roof_material:"concrete",roof_k:1.4,roof_thickness:0.15,indoor_temp:24,outdoor_temp:40,window_type:"double",window_area:8,window_u:2.8};
+const B={...A,wall_material:"insulation",wall_k:0.04,wall_thickness:0.1,window_type:"lowe",window_u:1.6}; // example upgrade
+function build(p){$("form-"+p).innerHTML=F.map(([k,label,g])=>g
+ ?`<label>${label}<select id="${p}_${k}">${Object.entries(M[g]).map(([key,m])=>`<option value="${key}">${m.name}</option>`).join("")}<option value="custom">Custom</option></select></label>`
+ :`<label>${label}<input id="${p}_${k}" type="number" step="any"></label>`).join("");
+ F.forEach(([k,,g,link])=>{if(g)$(p+"_"+k).onchange=()=>{const v=$(p+"_"+k).value;if(v!=="custom")$(p+"_"+link).value=M[g][v].v};
+  else if(F.some(f=>f[3]===k))$(p+"_"+k).oninput=()=>{const s=F.find(f=>f[3]===k)[0];$(p+"_"+s).value="custom"}})}
+function fillDefaults(p,d){for(const k in d)$(p+"_"+k).value=d[k]}
+// Same rules as backend/validation.py
+const RULES={length:["Building length","positive"],width:["Building width","positive"],height:["Building height","positive"],
+wall_k:["Wall thermal conductivity","positive"],wall_thickness:["Wall thickness","positive"],roof_k:["Roof thermal conductivity","positive"],
+roof_thickness:["Roof thickness","positive"],indoor_temp:["Indoor temperature","any"],outdoor_temp:["Outdoor temperature","any"],
+window_area:["Window area","non_negative"],window_u:["Window U-value","positive"]};
+const num=v=>{const s=String(v).trim();if(s==="")return null;const n=Number(s);return Number.isFinite(n)?n:null};
+const r2=x=>Math.round(x*100)/100;
+function validate(p,title){const c={},e=[];
+ for(const f in RULES){const [l,rule]=RULES[f],n=num($(p+"_"+f).value);
+  if(n===null)e.push(title+": "+l+" is missing or is not a valid number.");
+  else if(rule==="positive"&&n<=0)e.push(title+": "+l+" must be greater than 0.");
+  else if(rule==="non_negative"&&n<0)e.push(title+": "+l+" cannot be negative.");
+  else c[f]=n}
+ if(!e.length){const wa=2*(c.length+c.width)*c.height;if(c.window_area>wa)e.push(title+": Window area ("+c.window_area+" m²) is larger than the total wall area ("+wa+" m²).")}
+ return{c,e}}
+// Same equations and sign convention as backend/calculations.py
+const wallHeat=(k,A,dT,L)=>k*A*dT/L, roofHeat=(k,A,dT,L)=>k*A*dT/L, windowHeat=(U,A,dT)=>U*A*dT;
+function total(c){const dT=c.indoor_temp-c.outdoor_temp,netWall=2*(c.length+c.width)*c.height-c.window_area,roofA=c.length*c.width;
+ const w=wallHeat(c.wall_k,netWall,dT,c.wall_thickness),r=roofHeat(c.roof_k,roofA,dT,c.roof_thickness),g=windowHeat(c.window_u,c.window_area,dT),t=w+r+g;
+ return{delta_t:dT,wa:r2(netWall),ra:r2(roofA),wall:r2(w),roof:r2(r),window:r2(g),total:r2(t),
+ dir:t>0?"heat loss (out of building)":t<0?"heat gain (into building)":"no net heat flow"}}
+// Same logic as backend/comparison.py: compares MAGNITUDE of heat flow
+function change(b,n){const B=Math.abs(b),N=Math.abs(n);return{d:N-B,pct:B===0?null:(N-B)/B*100}}
+const f2=n=>n.toFixed(2).replace("-","−"),fp=p=>p===null?"n/a":(p>0?"+":"")+p.toFixed(1).replace("-","−")+" %";
+function charts(x,y){const ks=[["Wall","wall"],["Roof","roof"],["Window","window"],["Total","total"]];
+ const mx=Math.max(...ks.flatMap(([,k])=>[Math.abs(x[k]),Math.abs(y[k])]),1);
+ const bars=ks.map(([n,k])=>`<div class="row"><span>${n}</span><div><div class="t"><i class="base" style="width:${Math.abs(x[k])/mx*100}%"></i></div><div class="t"><i class="imp" style="width:${Math.abs(y[k])/mx*100}%"></i></div></div><span>${Math.abs(x[k]).toFixed(0)} / ${Math.abs(y[k]).toFixed(0)} W</span></div>`).join("");
+ const share=d=>{const s=Math.abs(d.wall)+Math.abs(d.roof)+Math.abs(d.window),p=v=>s?Math.abs(v)/s*100:0;
+  return`<div class="sb"><i class="k1" style="width:${p(d.wall)}%"></i><i class="k2" style="width:${p(d.roof)}%"></i><i class="k3" style="width:${p(d.window)}%"></i></div><div class="muted">Wall ${p(d.wall).toFixed(1)}% · Roof ${p(d.roof).toFixed(1)}% · Window ${p(d.window).toFixed(1)}%</div>`};
+ return`<h2>Graphs</h2><p class="muted">Heat flow by component (size in W). Light bar = baseline, dark bar = improved. Labels show baseline / improved.</p>${bars}<p class="muted">Share of each design's heat flow (light = wall, medium = roof, dark = window).</p><p>Baseline</p>${share(x)}<p>Improved</p>${share(y)}`}
+const SIMILAR=5; // percent: below this the designs are called similar
+function interpret(x,y,t){const L=[],g=d=>d.total<0?"gain":d.total>0?"loss":"none";let ideal="";
+ if(x.total===0&&y.total===0)L.push("Both designs show no net heat flow, so they are similar.");
+ else if(g(x)!==g(y))L.push("The two designs have different heat-flow directions, so they cannot be compared directly as cooler or hotter.");
+ else if(t.pct!==null&&Math.abs(t.pct)<SIMILAR)L.push("The two designs are similar: their modeled heat flows are within "+SIMILAR+" % of each other.");
+ else{const gain=g(x)==="gain";
+  L.push(t.d<0?(gain?"The improved design lets in less heat than the baseline, so it would be expected to stay cooler indoors.":"The improved design loses less heat than the baseline, so it would be expected to stay warmer indoors.")
+   :(gain?"The improved design lets in more heat than the baseline, so it would be expected to run hotter indoors.":"The improved design loses more heat than the baseline, so it would be expected to run colder indoors."));
+  ideal="Lower modeled heat flow is generally the more efficient outcome; here that is the "+(t.d<0?"improved":"baseline")+" design."}
+ if(x.delta_t!==y.delta_t)L.push("The designs use different temperatures, so part of the difference comes from conditions rather than design.");
+ return`<h2>Interpretation</h2>${L.map(s=>"<p>"+s+"</p>").join("")}${ideal?'<p class="muted">'+ideal+"</p>":""}<p class="muted">Based on modeled heat flow only; the model does not calculate actual indoor temperature.</p>`}
+function run(){const err=$("err");err.hidden=true;$("out").innerHTML="";
+ const a=validate("a","Baseline"),b=validate("b","Improved"),e=[...a.e,...b.e];
+ if(e.length){err.hidden=false;err.innerHTML=e.map(m=>"<div>• "+m+"</div>").join("");return}
+ const x=total(a.c),y=total(b.c),t=change(x.total,y.total);
+ const verdict=t.d<0?"Reduction in modeled heat transfer":t.d>0?"Modeled heat transfer increased":"No change in modeled heat transfer";
+ const row=(n,k)=>{const c=change(x[k],y[k]);return`<tr><td>${n}</td><td>${f2(x[k])}</td><td>${f2(y[k])}</td><td>${f2(c.d)}</td><td>${fp(c.pct)}</td></tr>`};
+ $("out").innerHTML=`<h2>Results (watts)</h2><div class="wrap"><table><tr><th></th><th>Baseline</th><th>Improved</th><th>Change in magnitude</th><th>% change</th></tr>
+ ${row("Wall","wall")}${row("Roof","roof")}${row("Window","window")}${row("<b>Total</b>","total")}</table></div>
+ <div class="wrap"><table><tr><th></th><th>Baseline</th><th>Improved</th></tr>
+ <tr><td>Temperature difference (K)</td><td>${x.delta_t.toFixed(1)}</td><td>${y.delta_t.toFixed(1)}</td></tr>
+ <tr><td>Net wall area (m²)</td><td>${x.wa}</td><td>${y.wa}</td></tr><tr><td>Roof area (m²)</td><td>${x.ra}</td><td>${y.ra}</td></tr>
+ <tr><td>Heat-flow direction</td><td>${x.dir}</td><td>${y.dir}</td></tr></table></div>
+ <h2>Comparison</h2><p>Baseline magnitude: <b>${Math.abs(x.total).toFixed(2)} W</b> &nbsp; Improved magnitude: <b>${Math.abs(y.total).toFixed(2)} W</b> &nbsp; Absolute difference: <b>${Math.abs(t.d).toFixed(2)} W</b> &nbsp; Percentage change: <b>${fp(t.pct)}</b></p>
+ <p class="verdict">${verdict}</p>${charts(x,y)}${interpret(x,y,t)}
+ <p class="muted">Compares the size of modeled heat flow only. This is not electricity or money saved.</p>`}
+function init(){build("a");build("b");fillDefaults("a",A);fillDefaults("b",B);$("err").hidden=true;$("out").innerHTML="";run()}
+$("go").onclick=run;$("reset").onclick=init;init();
+</script>
+</body>
+</html>
